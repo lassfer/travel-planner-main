@@ -1,0 +1,101 @@
+name: 🧭 Подготовка к поездке
+
+on:
+  schedule:
+    - cron: '0 9 * * *' # каждый день в 09:00
+  workflow_dispatch:
+    inputs:
+      travel_date:
+        description: 'Дата поездки (ГГГГ-ММ-ДД)'
+        required: true
+        type: string
+        default: '2024-02-01'
+
+jobs:
+  countdown:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 🔢 Рассчитываем сколько дней осталось
+        id: days_left
+        run: |
+          TRAVEL_DATE="${{ github.event.inputs.travel_date }}"
+          TODAY=$(date +%s)
+          TRAVEL=$(date -d "$TRAVEL_DATE" +%s)
+
+          SECONDS_LEFT=$((TRAVEL - TODAY))
+          DAYS_LEFT=$((SECONDS_LEFT / 86400))
+
+          echo "days_left=$DAYS_LEFT" >> $GITHUB_OUTPUT
+          echo "travel_date=$TRAVEL_DATE" >> $GITHUB_OUTPUT
+
+      - name: 📝 Генерируем чеклист подготовки
+        id: checklist
+        run: |
+          DAYS_LEFT=${{ steps.days_left.outputs.days_left }}
+
+          CHECKLIST=""
+
+          if [ $DAYS_LEFT -le 1 ]; then
+            CHECKLIST+="⏰ *ЗАВТРА ЕДЕМ!*\n\n"
+            CHECKLIST+="✔️ Собрать вещи\n"
+            CHECKLIST+="✔️ Проверить документы\n"
+            CHECKLIST+="✔️ Зарядить устройства\n"
+            CHECKLIST+="✔️ Подготовить еду в дорогу\n"
+
+          elif [ $DAYS_LEFT -le 3 ]; then
+            CHECKLIST+="⏱ *Осталось 3 дня!*\n\n"
+            CHECKLIST+="✔️ Подтвердить бронь отеля\n"
+            CHECKLIST+="✔️ Обменять валюту\n"
+            CHECKLIST+="✔️ Скачать офлайн карты\n"
+            CHECKLIST+="✔️ Собрать аптечку\n"
+            CHECKLIST+="✔️ Начать собирать вещи\n"
+
+          elif [ $DAYS_LEFT -le 7 ]; then
+            CHECKLIST+="📅 *Осталась неделя!*\n\n"
+            CHECKLIST+="✔️ Проверить наличие билетов\n"
+            CHECKLIST+="✔️ Подтвердить бронирование\n"
+            CHECKLIST+="✔️ Составить бюджет\n"
+            CHECKLIST+="✔️ Изучить маршрут\n"
+
+          elif [ $DAYS_LEFT -le 14 ]; then
+            CHECKLIST+="🗓 *Осталось 2 недели!*\n\n"
+            CHECKLIST+="✔️ Проверить прогноз погоды\n"
+            CHECKLIST+="✔️ Изучить информацию о городе\n"
+            CHECKLIST+="✔️ Запланировать активностu\n"
+            CHECKLIST+="✔️ Купить необходимые вещи\n"
+            CHECKLIST+="✔️ Уведомить на работе\n"
+
+          else
+            CHECKLIST+="✨ *Ещё много времени!*\n\n"
+            CHECKLIST+="✔️ Купить билеты\n"
+            CHECKLIST+="✔️ Забронировать жильё\n"
+            CHECKLIST+="✔️ Составить общий план\n"
+            CHECKLIST+="✔️ Начать откладывать деньги\n"
+            CHECKLIST+="✔️ Изучить язык\n"
+          fi
+
+          echo "checklist<<EOF" >> $GITHUB_OUTPUT
+          echo -e "$CHECKLIST" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: 📩 Отправляем напоминание в Telegram
+        uses: appleboy/telegram-action@master
+        with:
+          to: ${{ secrets.TELEGRAM_CHAT_ID }}
+          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          message: |
+            ✈️ *НАПОМИНАНИЕ О ПОЕЗДКЕ*
+
+            📅 Дата поездки: ${{ steps.days_left.outputs.travel_date }}
+            🕒 Осталось дней: ${{ steps.days_left.outputs.days_left }}
+
+            🧾 *Чеклист подготовки:*
+            ${{ steps.checklist.outputs.checklist }}
+
+            🔔 *Не забудьте:*
+            – Сообщить родственникам  
+            – Проверить страховку  
+            – Подготовить документы  
+
+          parse_mode: markdown

@@ -1,0 +1,135 @@
+name: 🧳 Планировщик путешествий
+
+on:
+  workflow_dispatch:
+    inputs:
+      destination:
+        description: "Куда едем?"
+        required: true
+        type: choice
+        options:
+          - москва
+          - санкт-петербург
+          - сочи
+          - париж
+          - токио
+
+      days:
+        description: "На сколько дней?"
+        required: true
+        type: number
+        default: 7
+
+      budget:
+        description: "Бюджет на человека"
+        required: true
+        type: number
+        default: 50000
+
+      season:
+        description: "Сезон поездки"
+        required: true
+        type: choice
+        options:
+          - лето
+          - зима
+          - весна_осень
+
+jobs:
+  generate-plan:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Загрузка репозитория
+        uses: actions/checkout@v4
+
+      - name: Получаем погоду
+        id: weather
+        env:
+          API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
+        run: |
+          CITY_ID=$(yq eval ".destinations.${{ github.event.inputs.destination }}.id" travel_config.yaml)
+
+          RESPONSE=$(curl -s "https://api.openweathermap.org/data/2.5/weather?id=$CITY_ID&appid=$API_KEY&units=metric&lang=ru")
+
+          TEMP=$(echo $RESPONSE | jq -r '.main.temp')
+          DESCRIPTION=$(echo $RESPONSE | jq -r '.weather[0].description')
+          HUMIDITY=$(echo $RESPONSE | jq -r '.main.humidity')
+          WIND=$(echo $RESPONSE | jq -r '.wind.speed')
+
+          echo "temp=$TEMP" >> $GITHUB_OUTPUT
+          echo "description=$DESCRIPTION" >> $GITHUB_OUTPUT
+          echo "humidity=$HUMIDITY" >> $GITHUB_OUTPUT
+          echo "wind=$WIND" >> $GITHUB_OUTPUT
+
+      - name: Генерируем список вещей
+        id: packing
+        run: |
+          ITEMS=$(yq eval ".packing_lists.${{ github.event.inputs.season }}.обязательно[]" travel_config.yaml)
+
+          PACK=""
+
+          while IFS= read -r i; do
+            PACK+="• $i\n"
+          done <<< "$ITEMS"
+
+          echo "packing_list<<EOF" >> $GITHUB_OUTPUT
+          echo -e "$PACK" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Расчёт бюджета
+        id: calc
+        run: |
+          DAYS=${{ github.event.inputs.days }}
+          BUDGET=${{ github.event.inputs.budget }}
+
+          TOTAL=$((DAYS * 3000))
+          AVG=$((TOTAL / DAYS))
+
+          STATUS="🟢 Укладываемся"
+          if [ $TOTAL -gt $BUDGET ]; then
+            STATUS="⚠️ Превышение бюджета на $((TOTAL-BUDGET)) руб."
+          fi
+
+          echo "total=$TOTAL" >> $GITHUB_OUTPUT
+          echo "avg=$AVG" >> $GITHUB_OUTPUT
+          echo "status=$STATUS" >> $GITHUB_OUTPUT
+
+      - name: Получаем информацию о городе
+        id: city
+        run: |
+          NAME="${{ github.event.inputs.destination }}"
+          CUR=$(yq eval ".destinations.$NAME.currency" travel_config.yaml)
+          LANG=$(yq eval ".destinations.$NAME.language" travel_config.yaml)
+          TZ=$(yq eval ".destinations.$NAME.timezone" travel_config.yaml)
+
+          echo "name=$NAME" >> $GITHUB_OUTPUT
+          echo "currency=$CUR" >> $GITHUB_OUTPUT
+          echo "language=$LANG" >> $GITHUB_OUTPUT
+          echo "timezone=$TZ" >> $GITHUB_OUTPUT
+
+      - name: Отправляем план в Telegram
+        uses: appleboy/telegram-action@master
+        with:
+          to: ${{ secrets.TELEGRAM_CHAT_ID }}
+          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          message: |
+            ✈️ *План путешествия: ${{ steps.city.outputs.name }}*
+
+            📅 *Длительность:* ${{ github.event.inputs.days }} дней  
+            🗓 *Сезон:* ${{ github.event.inputs.season }}
+
+            🌤 *Погода:*  
+            Температура: ${{ steps.weather.outputs.temp }}°C  
+            Описание: ${{ steps.weather.outputs.description }}  
+            Влажность: ${{ steps.weather.outputs.humidity }}%  
+            Ветер: ${{ steps.weather.outputs.wind }} м/с  
+
+            💰 *Финансовый план:*  
+            Бюджет: ${{ github.event.inputs.budget }} руб.  
+            Стоимость: ${{ steps.calc.outputs.total }} руб.  
+            В среднем в день: ${{ steps.calc.outputs.avg }} руб.  
+            Статус: ${{ steps.calc.outputs.status }}
+
+            🎒 *Список вещей:*  
+            ${{ steps.packing.outputs.packing_list }}

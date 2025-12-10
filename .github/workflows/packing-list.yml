@@ -1,0 +1,97 @@
+name: 🎒 Генератор списка вещей
+
+on:
+  workflow_dispatch:
+    inputs:
+      trip_type:
+        description: 'Тип поездки'
+        required: true
+        type: choice
+        options:
+          - пляжный_отдых
+          - городской_туризм
+          - горный_поход
+          - деловая_поездка
+          - кемпинг
+
+      days:
+        description: 'Количество дней'
+        required: true
+        type: number
+        default: 7
+
+      has_checklist:
+        description: 'Добавить чеклист?'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  generate-packing:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Загружаем репозиторий
+        uses: actions/checkout@v4
+
+      - name: 🧾 Генерируем список вещей
+        id: generate_list
+        run: |
+          TRIP_TYPE="${{ github.event.inputs.trip_type }}"
+          DAYS=${{ github.event.inputs.days }}
+
+          BASE_ITEMS="• Документы\n• Билеты\n• Деньги и карты\n• Телефон и зарядка\n• Лекарства\n• Гигиенические принадлежности\n"
+
+          SPECIFIC_ITEMS=""
+
+          case $TRIP_TYPE in
+            "пляжный_отдых")
+              SPECIFIC_ITEMS+="• Купальник\n• Полотенце\n• Крем от солнца\n• Панама/кепка\n• Очки\n"
+              ;;
+            "городской_туризм")
+              SPECIFIC_ITEMS+="• Удобная обувь\n• Рюкзак\n• Зарядка powerbank\n• Карта города\n"
+              ;;
+            "горный_поход")
+              SPECIFIC_ITEMS+="• Треккинговые ботинки\n• Термобелье\n• Тёплая куртка\n• Рюкзак туристический\n• Фонарик\n"
+              ;;
+            "деловая_поездка")
+              SPECIFIC_ITEMS+="• Деловая одежда\n• Блокнот\n• Ноутбук\n• Визитки\n"
+              ;;
+            "кемпинг")
+              SPECIFIC_ITEMS+="• Палатка\n• Спальник\n• Туристический коврик\n• Нож/мультитул\n"
+              ;;
+          esac
+
+          if [ $DAYS -le 3 ]; then
+            CLOTHES="• 3 комплекта одежды\n• 3 пары носков\n"
+          elif [ $DAYS -le 7 ]; then
+            CLOTHES="• 5–6 комплектов одежды\n• 5–6 пар носков\n"
+          else
+            CLOTHES="• 7 комплектов одежды\n• 7 пар носков\n"
+          fi
+
+          FINAL_LIST="# Базовые вещи:\n$BASE_ITEMS\n# Специфичные:\n$SPECIFIC_ITEMS\n# Одежда:\n$CLOTHES"
+
+          if [ "${{ github.event.inputs.has_checklist }}" = "true" ]; then
+            FINAL_LIST+="\n# Чеклист для отметок:\n[ ] Вещи собраны\n[ ] Документы проверены\n[ ] Деньги подготовлены\n[ ] Гаджеты заряжены\n"
+          fi
+
+          echo "packing_list<<EOF" >> $GITHUB_OUTPUT
+          echo -e "$FINAL_LIST" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: 📤 Отправляем список в Telegram
+        uses: appleboy/telegram-action@master
+        with:
+          to: ${{ secrets.TELEGRAM_CHAT_ID }}
+          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          message: |
+            🎒 *СПИСОК ВЕЩЕЙ ДЛЯ ПОЕЗДКИ*
+
+            🧳 Тип поездки: _${{ github.event.inputs.trip_type }}_  
+            📅 Длительность: _${{ github.event.inputs.days }} дней_
+
+            📋 Вещи:  
+            ${{ steps.generate_list.outputs.packing_list }}
+
+          parse_mode: markdown
